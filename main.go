@@ -42,7 +42,7 @@ func (s *store) list() []transfer {
 }
 
 func randomCode() (string, error) {
-	b := make([]byte, 3)
+	b := make([]byte, 4)
 	if _, e := rand.Read(b); e != nil {
 		return "", e
 	}
@@ -64,8 +64,11 @@ func safeName(name string) string {
 	}
 	return strings.Join(safe, "/")
 }
-func uploadHandler(s *store, dir string) http.HandlerFunc {
+func uploadHandler(s *store, dir, code string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if !authorize(w, r, code) {
+			return
+		}
 		if r.Method != http.MethodPost {
 			http.Error(w, "POST required", http.StatusMethodNotAllowed)
 			return
@@ -114,8 +117,11 @@ func uploadHandler(s *store, dir string) http.HandlerFunc {
 		fmt.Fprintf(w, "received %d file(s)\n", count)
 	}
 }
-func downloadHandler(s *store) http.HandlerFunc {
+func downloadHandler(s *store, code string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		if !authorize(w, r, code) {
+			return
+		}
 		items := s.list()
 		if len(items) == 0 {
 			http.Error(w, "nothing has been shared yet", http.StatusNotFound)
@@ -143,6 +149,13 @@ func downloadHandler(s *store) http.HandlerFunc {
 			}
 		}
 	}
+}
+func authorize(w http.ResponseWriter, r *http.Request, code string) bool {
+	if r.URL.Query().Get("code") != code {
+		http.Error(w, "invalid or missing session code", http.StatusForbidden)
+		return false
+	}
+	return true
 }
 func dashboard() http.Handler { return http.FileServer(http.FS(assets)) }
 func localURLs(port string) []string {
@@ -188,9 +201,12 @@ func serve() error {
 	s := &store{}
 	mux := http.NewServeMux()
 	mux.Handle("/", dashboard())
-	mux.HandleFunc("/api/upload", uploadHandler(s, dir))
-	mux.HandleFunc("/api/download", downloadHandler(s))
+	mux.HandleFunc("/api/upload", uploadHandler(s, dir, code))
+	mux.HandleFunc("/api/download", downloadHandler(s, code))
 	mux.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) {
+		if !authorize(w, r, code) {
+			return
+		}
 		fmt.Fprintf(w, "{\"code\":\"%s\",\"files\":%d}", code, len(s.list()))
 	})
 	ln, err := net.Listen("tcp", "0.0.0.0:0")
@@ -199,6 +215,9 @@ func serve() error {
 	}
 	port := fmt.Sprint(ln.Addr().(*net.TCPAddr).Port)
 	urls := localURLs(port)
+	for i := range urls {
+		urls[i] += "?code=" + code
+	}
 	log.Printf("Sling is ready. Open %s (session code %s)", urls[0], code)
 	for _, u := range urls[1:] {
 		log.Printf("Same Wi-Fi: %s", u)

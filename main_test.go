@@ -31,10 +31,11 @@ func TestUploadAndStoreZip(t *testing.T) {
 	}
 	io.WriteString(part, "hello sling")
 	mw.Close()
-	req := httptest.NewRequest(http.MethodPost, "/api/upload", &body)
+	req := httptest.NewRequest(http.MethodPost, "/api/upload?code=ABC123", &body)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
+	req.URL.RawQuery = "code=ABC123"
 	res := httptest.NewRecorder()
-	uploadHandler(s, dir)(res, req)
+	uploadHandler(s, dir, "ABC123")(res, req)
 	if res.Code != http.StatusCreated {
 		t.Fatalf("upload status=%d: %s", res.Code, res.Body.String())
 	}
@@ -43,7 +44,7 @@ func TestUploadAndStoreZip(t *testing.T) {
 		t.Fatalf("unexpected item: %#v", items)
 	}
 	z := httptest.NewRecorder()
-	downloadHandler(s)(z, httptest.NewRequest(http.MethodGet, "/api/download", nil))
+	downloadHandler(s, "ABC123")(z, httptest.NewRequest(http.MethodGet, "/api/download?code=ABC123", nil))
 	zr, e := zip.NewReader(bytes.NewReader(z.Body.Bytes()), int64(z.Body.Len()))
 	if e != nil {
 		t.Fatal(e)
@@ -62,14 +63,14 @@ func TestUploadAndStoreZip(t *testing.T) {
 }
 func TestUploadRejectsWrongMethodAndEmptyBody(t *testing.T) {
 	s := &store{}
-	h := uploadHandler(s, t.TempDir())
-	req := httptest.NewRequest(http.MethodGet, "/api/upload", nil)
+	h := uploadHandler(s, t.TempDir(), "ABC123")
+	req := httptest.NewRequest(http.MethodGet, "/api/upload?code=ABC123", nil)
 	w := httptest.NewRecorder()
 	h(w, req)
 	if w.Code != http.StatusMethodNotAllowed {
 		t.Errorf("wrong method status=%d", w.Code)
 	}
-	req = httptest.NewRequest(http.MethodPost, "/api/upload", strings.NewReader("empty"))
+	req = httptest.NewRequest(http.MethodPost, "/api/upload?code=ABC123", strings.NewReader("empty"))
 	w = httptest.NewRecorder()
 	h(w, req)
 	if w.Code < 400 {
@@ -79,12 +80,37 @@ func TestUploadRejectsWrongMethodAndEmptyBody(t *testing.T) {
 func TestUploadLeavesNoPartialFileOnMalformedMultipart(t *testing.T) {
 	dir := t.TempDir()
 	s := &store{}
-	req := httptest.NewRequest(http.MethodPost, "/api/upload", strings.NewReader("bad"))
+	req := httptest.NewRequest(http.MethodPost, "/api/upload?code=ABC123", strings.NewReader("bad"))
 	req.Header.Set("Content-Type", "multipart/form-data; boundary=broken")
 	w := httptest.NewRecorder()
-	uploadHandler(s, dir)(w, req)
+	uploadHandler(s, dir, "ABC123")(w, req)
 	entries, _ := os.ReadDir(dir)
 	if len(entries) != 0 {
 		t.Fatalf("partial temp files remain: %v", entries)
+	}
+}
+
+func TestAuthorizeRejectsMissingAndWrongCode(t *testing.T) {
+	for _, url := range []string{"/api/status", "/api/status?code=wrong"} {
+		w := httptest.NewRecorder()
+		ok := authorize(w, httptest.NewRequest(http.MethodGet, url, nil), "ABC123")
+		if ok || w.Code != http.StatusForbidden {
+			t.Errorf("authorize(%q) = %v, %d", url, ok, w.Code)
+		}
+	}
+}
+
+func TestRandomCode(t *testing.T) {
+	code, err := randomCode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(code) != 8 {
+		t.Fatalf("code length = %d, want 8", len(code))
+	}
+	for _, c := range code {
+		if !((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F')) {
+			t.Fatalf("unexpected code character %q", c)
+		}
 	}
 }

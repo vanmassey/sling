@@ -33,7 +33,7 @@ Sling streams uploads to temporary files and builds a ZIP with Store entries whe
 ## Limits
 
 - LAN transfers work only when devices can reach each other on the same local network. Guest Wi-Fi isolation and firewall rules can block this.
-- LAN transfer size has no app-imposed limit; practical limits are available disk space, filesystem limits, and network quality. Transfers use unencrypted HTTP and the session code is for convenience, not authentication. Use a trusted network.
+- LAN transfer size has no app-imposed limit; practical limits are available disk space, filesystem limits, and network quality. The session code gates access to that running transfer, but LAN traffic uses unencrypted HTTP. Use a trusted network.
 - Files are temporary and removed when Sling exits. The ZIP is uncompressed, so it is roughly the sum of the original file sizes.
 - Choose files or a folder in the browser. Folder paths are retained in the downloaded ZIP.
 - Offline QR mode supports text up to 1,200 UTF-8 bytes. The receiving browser must support BarcodeDetector and allow camera access; camera access generally requires HTTPS or localhost. Animated frames are best viewed with the screens steady and well lit.
