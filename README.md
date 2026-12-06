@@ -28,7 +28,7 @@ The browser interface is embedded in the binary. The LAN receiver needs only a b
 # choose files, then download sling-transfer.zip.
 ```
 
-Sling streams uploads to temporary files and builds a ZIP with Store entries when downloaded, avoiding compression CPU cost and whole-file memory buffering. Offline mode splits a note into looping QR frames on screen and reassembles them from a camera scan. The static offline page is published with GitHub Pages.
+Sling streams uploads to temporary files and builds a ZIP with Store entries when downloaded, avoiding compression CPU cost and whole-file memory buffering. Offline mode splits short notes, links, or tiny files into looping QR frames on screen and reassembles them from a camera scan. The static offline page is published with GitHub Pages.
 
 ## Limits
 
@@ -36,12 +36,12 @@ Sling streams uploads to temporary files and builds a ZIP with Store entries whe
 - LAN transfer size has no app-imposed limit; practical limits are available disk space, filesystem limits, and network quality. The session code gates access to that running transfer, but LAN traffic uses unencrypted HTTP. Use a trusted network.
 - Files are temporary and removed when Sling exits. The ZIP is uncompressed, so it is roughly the sum of the original file sizes.
 - Choose files or a folder in the browser. Folder paths are retained in the downloaded ZIP.
-- Offline QR mode supports text up to 1,200 UTF-8 bytes. The receiving browser must support BarcodeDetector and allow camera access; camera access generally requires HTTPS or localhost. Animated frames are best viewed with the screens steady and well lit.
+- Offline QR mode supports text up to 1,200 UTF-8 bytes or a file up to 512 bytes. The receiving browser must support BarcodeDetector and allow camera access; camera access generally requires HTTPS or localhost. Animated frames are best viewed with the screens steady and well lit.
 - Sling does not provide internet relay, accounts, resumable transfers, or background service.
 
 ## Static offline page
 
-The `docs/` page can be published with GitHub Pages. It needs no server for offline QR note transfers.
+The `docs/` page is published at [vanmassey.github.io/sling](https://vanmassey.github.io/sling/). It needs no server for offline QR notes, links, and tiny files.
 
 ## Development
 
@@ -49,6 +49,6 @@ Sling uses only the Go standard library. The web UI is embedded with `go:embed`;
 
 ## Future work
 
-- QR transfer for small files.
+- Larger offline payloads with more efficient QR framing.
 - A safer optional passphrase and resumable LAN transfers.
 
