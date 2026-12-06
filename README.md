@@ -1,5 +1,7 @@
 # sling
 
+[![Tests](https://github.com/vanmassey/sling/actions/workflows/ci.yml/badge.svg)](https://github.com/vanmassey/sling/actions/workflows/ci.yml)
+
 A small, zero-configuration way to move files over local Wi-Fi and short notes across an air gap.
 
 ## Quick start
@@ -40,6 +42,15 @@ Sling streams uploads to temporary files and builds a ZIP with Store entries whe
 ## Static offline page
 
 The `docs/` page is published at [vanmassey.github.io/sling](https://vanmassey.github.io/sling/). It needs no server for offline QR notes, links, and tiny files.
+
+## Tests
+
+```sh
+go test ./...
+go vet ./...
+```
+
+GitHub Actions runs the tests and vet on pushes and pull requests.
 
 ## Development
 
