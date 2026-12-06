@@ -4,11 +4,7 @@ A small, zero-configuration way to move files over local Wi-Fi and short notes a
 
 ## Quick start
 
-1. Download a release for your computer and run `sling` (double-click works on desktop builds).
-2. Sling opens a local dashboard and prints a LAN address and session code.
-3. On a device on the same Wi-Fi or hotspot, open that address. Choose files on the sender and download them as a ZIP on the receiver.
-
-Build from source with Go 1.22 or newer:
+Install Go 1.22 or newer, then build and run Sling:
 
 ```sh
 go test ./...
@@ -16,7 +12,9 @@ go build -o sling .
 ./sling
 ```
 
-The browser interface is embedded in the binary. The LAN receiver needs only a browser; it does not install Sling.
+On a desktop, double-click the built binary to open the local dashboard. Sling prints a session link and code. Open that link on the other device; select files or a folder to upload, then download the shared ZIP from either device.
+
+The browser interface is embedded in the binary. The receiving browser needs no app or terminal.
 
 ## Examples
 
