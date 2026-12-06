@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#f5f2e9"><title>Sling — move it over</title><style>
+:root{color-scheme:light;--paper:#f5f2e9;--ink:#25271f;--muted:#72756b;--green:#315b42;--line:#d9d7cc}*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 system-ui,sans-serif}main{max-width:940px;margin:0 auto;padding:52px 24px 90px}header{border-bottom:1px solid var(--line);padding-bottom:28px;display:flex;align-items:end;justify-content:space-between;gap:24px}.eyebrow,.meta{font:12px/1.4 ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;color:var(--muted)}h1{font:clamp(46px,8vw,76px)/.95 Georgia,serif;letter-spacing:-.055em;margin:12px 0 0}header p{color:var(--muted);margin:0;max-width:260px}.grid{display:grid;grid-template-columns:1.15fr .85fr;gap:42px;margin-top:38px}h2{font:30px Georgia,serif;letter-spacing:-.03em;margin:0 0 8px}.lede{color:var(--muted);margin:0 0 20px}.drop{border:1.5px dashed #999c8e;border-radius:12px;min-height:220px;display:grid;place-items:center;text-align:center;padding:26px;transition:.15s}.drop.over{border-color:var(--green);background:#315b420c}.drop input{max-width:100%;margin-top:14px}.button{background:var(--green);color:white;border:0;border-radius:7px;padding:11px 17px;font:inherit;cursor:pointer}.button:disabled{opacity:.45;cursor:default}.rows{margin:16px 0}.row{display:flex;justify-content:space-between;gap:16px;padding:10px 0;border-bottom:1px solid var(--line);font-size:14px}.row span:last-child{color:var(--muted);font:12px ui-monospace,monospace}.side{border-left:1px solid var(--line);padding-left:34px}.code{font:34px ui-monospace,monospace;letter-spacing:.16em;color:var(--green);margin:16px 0}.url{overflow-wrap:anywhere;color:var(--green)}.note{font-size:13px;color:var(--muted);margin-top:24px;padding-top:16px;border-top:1px solid var(--line)}.offline{margin-top:48px;border-top:1px solid var(--line);padding-top:28px}.offline textarea{width:100%;min-height:110px;border:1px solid var(--line);background:#fffdf7;padding:12px;border-radius:7px;font:15px/1.5 ui-monospace,monospace}.status{min-height:24px;color:var(--green);font-size:14px}footer{margin-top:50px;color:var(--muted);font-size:13px}@media(max-width:680px){main{padding:32px 20px}.grid{grid-template-columns:1fr;gap:30px}.side{border-left:0;border-top:1px solid var(--line);padding:24px 0 0}}
+</style></head><body><main><header><div><div class="eyebrow">Private by proximity · No account · No cloud</div><h1>Sling</h1></div><p>Move files between nearby devices with the browser you already have.</p></header><div class="grid"><section><h2>Send files</h2><p class="lede">Files stay on this computer. Sling streams them into an uncompressed ZIP when someone downloads.</p><div id="drop" class="drop"><div><strong>Drop files here</strong><div class="meta">or choose from this device</div><input id="files" type="file" multiple><div class="meta" style="margin-top:10px">Or select an entire folder</div><input id="folders" type="file" webkitdirectory multiple></div></div><div id="rows" class="rows"></div><div id="status" class="status"></div><button id="send" class="button" disabled>Share selected files</button></section><aside class="side"><h2>Receive</h2><p class="lede">Open this address on another device on the same Wi-Fi or hotspot.</p><div class="meta">This computer</div><div id="urls"></div><div id="lanQR" style="margin-top:12px"></div><div id="shareDownload"></div><div class="meta" style="margin-top:24px">Session code</div><div id="code" class="code">······</div><p class="note">This session is temporary. Transfers are sent directly over your local network; there is no relay or encryption. Use trusted networks.</p></aside></div><section class="offline"><h2>Offline handoff</h2><p class="lede">Transfer a short note directly between screens. No network connection is used. Use a recent Chrome or Edge browser with camera permission on the receiving device.</p><textarea id="note" maxlength="1200" placeholder="A note, link, or short message (up to 1,200 characters)"></textarea><div class="meta" id="count">0 / 1,200 bytes</div><p><button id="makeQR" class="button">Show animated QR</button> <button id="scanQR" class="button">Receive with camera</button> <button id="stopCamera" class="button">Stop camera</button></p><div id="qr" style="display:inline-block;background:white"></div><div id="frame" class="meta"></div><video id="camera" playsinline style="max-width:100%;max-height:300px"></video><p><textarea id="received" readonly placeholder="Received note appears here" style="min-height:70px"></textarea></p><div id="offlineStatus" class="status"></div><p class="note">Offline mode supports notes up to 1,200 bytes. The receiver needs camera access; camera access generally requires HTTPS or localhost. Moving files over QR is outside this version. QR frames use error correction level L; keep screens steady and well lit.</p></section><footer>Sling runs on your computer. Close the app to end the session.</footer></main><script>
+const files=document.querySelector('#files'),folders=document.querySelector('#folders'),drop=document.querySelector('#drop'),rows=document.querySelector('#rows'),send=document.querySelector('#send'),status=document.querySelector('#status');let selected=[];const fmt=n=>n<1024?`${n} B`:n<1048576?`${(n/1024).toFixed(1)} KB`:`${(n/1048576).toFixed(1)} MB`;
+function render(){rows.innerHTML=selected.map(f=>`<div class="row"><span>${escapeHTML(f.webkitRelativePath||f.name)}</span><span>${fmt(f.size)}</span></div>`).join('');send.disabled=!selected.length}
+function escapeHTML(s){return s.replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}files.addEventListener('change',()=>{selected=[...files.files];folders.value='';render()});folders.addEventListener('change',()=>{selected=[...folders.files];files.value='';render()});for(const ev of ['dragenter','dragover'])drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over')});for(const ev of ['dragleave','drop'])drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over')});drop.addEventListener('drop',e=>{selected=[...e.dataTransfer.files];render()});
+send.addEventListener('click',async()=>{send.disabled=true;status.textContent='Sending…';const fd=new FormData();selected.forEach(f=>fd.append('files',f,f.webkitRelativePath||f.name));try{const r=await fetch('/api/upload',{method:'POST',body:fd});if(!r.ok)throw Error(await r.text());status.textContent=`${await r.text()} Ready to download as ZIP.`;selected=[];files.value='';render()}catch(e){status.textContent=`Transfer failed: ${e.message}`}finally{send.disabled=!selected.length}});
+async function refresh(){try{const x=await fetch('/api/status').then(r=>r.json());document.querySelector('#code').textContent=x.code;document.querySelector('#urls').innerHTML=`<div class="url">${escapeHTML(location.href)}</div>`;const qr=document.querySelector('#lanQR');try{qr.replaceChildren(slingDrawQR(location.href));qr.title='Scan to open Sling on another device'}catch{qr.textContent='Use the address above if your QR reader cannot scan this link.'}document.querySelector('#shareDownload').innerHTML=x.files?`<p><a class="button" href="/api/download">Download shared files (${x.files})</a></p>`:''}catch{}}refresh();setInterval(refresh,2000);
+const note=document.querySelector('#note');note.addEventListener('input',()=>document.querySelector('#count').textContent=`${new TextEncoder().encode(note.value).length.toLocaleString()} / 1,200 bytes`);</script><script>
+function slingGF(a,b){let p=0;while(b){if(b&1)p^=a;a<<=1;if(a&256)a^=0x11d;b>>=1}return p}
+function slingQR(text){const bytes=[...new TextEncoder().encode(text)];if(bytes.length>32)throw Error('QR frame exceeds 32 bytes');const data=[];const put=(v,n)=>{for(let i=n-1;i>=0;i--)data.push((v>>i)&1)};put(4,4);put(bytes.length,8);bytes.forEach(v=>put(v,8));put(0,Math.min(4,272-data.length));while(data.length%8)data.push(0);const words=[];for(let i=0;i<data.length;i+=8){let v=0;for(let j=0;j<8;j++)v=(v<<1)|(data[i+j]||0);words.push(v)}while(words.length<34)words.push(words.length%2?0x11:0xec);let gen=[1];for(let i=0;i<10;i++){const next=Array(gen.length+1).fill(0);for(let j=0;j<gen.length;j++){next[j]^=gen[j];next[j+1]^=slingGF(gen[j],1<<i)}gen=next}const rem=words.concat(Array(10).fill(0));for(let i=0;i<34;i++){const f=rem[i];if(f)for(let j=0;j<gen.length;j++)rem[i+j]^=slingGF(gen[j],f)}const all=words.concat(rem.slice(34));const N=25,m=Array.from({length:N},()=>Array(N).fill(null)),set=(x,y,v)=>{if(x>=0&&y>=0&&x<N&&y<N)m[y][x]=!!v};function finder(ox,oy){for(let y=-1;y<=7;y++)for(let x=-1;x<=7;x++){const d=Math.max(Math.abs(x-3),Math.abs(y-3));set(ox+x,oy+y,x>=0&&y>=0&&x<7&&y<7&&(d===3||d<=1))}}finder(0,0);finder(18,0);finder(0,18);for(let i=8;i<17;i++){set(i,6,i%2===0);set(6,i,i%2===0)}for(let y=-2;y<=2;y++)for(let x=-2;x<=2;x++)set(18+x,18+y,Math.max(Math.abs(x),Math.abs(y))!==1);const fmt=0x77c4;for(let i=0;i<15;i++){const v=(fmt>>i)&1;if(i<6)set(8,i,v);else if(i<8)set(8,i+1,v);else if(i===8)set(7,8,v);else set(14-i,8,v);if(i<8)set(N-1-i,8,v);else set(8,N-15+i,v)}set(8,17,true);let idx=0,up=true;for(let right=N-1;right>=1;right-=2){if(right===6)right--;for(let vert=0;vert<N;vert++){const y=up?N-1-vert:vert;for(let dx=0;dx<2;dx++){const x=right-dx;if(m[y][x]===null){const bit=idx<all.length*8?((all[idx>>3]>>(7-(idx&7)))&1):0;m[y][x]=!!(bit^(((x+y)%2)===0));idx++}}}up=!up}return m}
+function slingDrawQR(text){const m=slingQR(text),q=4,n=m.length+q*2,scale=8,c=document.createElement('canvas');c.width=c.height=n*scale;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.fillStyle='#17251b';for(let y=0;y<m.length;y++)for(let z=0;z<m.length;z++)if(m[y][z])x.fillRect((z+q)*scale,(y+q)*scale,scale,scale);return c}
+const offlineNote=document.querySelector('#note'),offlineOut=document.querySelector('#offlineStatus');let qrFrames=[],qrTimer=0,rx=new Map(),rxTotal=0,stream=null,scanTimer=0;
+function showOfflineFrame(){const canvas=document.querySelector('#qr');if(qrFrames.length){canvas.replaceChildren(slingDrawQR(qrFrames[0]));document.querySelector('#frame').textContent=`Frame 1 / ${qrFrames.length}`;clearInterval(qrTimer);qrTimer=setInterval(()=>{const next=qrFrames.push(qrFrames.shift());canvas.replaceChildren(slingDrawQR(qrFrames[0]));document.querySelector('#frame').textContent=`Frame ${next} / ${qrFrames.length}`},180)}}
+document.querySelector('#makeQR').addEventListener('click',()=>{const raw=new TextEncoder().encode(offlineNote.value);if(!raw.length){offlineOut.textContent='Write a note first.';return}if(raw.length>1200){offlineOut.textContent='Offline notes are limited to 1,200 UTF-8 bytes.';return}const b64=btoa(String.fromCharCode(...raw)),chunkSize=21,total=Math.ceil(b64.length/chunkSize),id=crypto.getRandomValues(new Uint16Array(1))[0].toString(16).padStart(4,'0');qrFrames=Array.from({length:total},(_,i)=>`${id}${String(i).padStart(3,'0')}${String(total).padStart(3,'0')}:${b64.slice(i*chunkSize,(i+1)*chunkSize)}`);showOfflineFrame();offlineOut.textContent=`Showing ${total} looping QR frames. Open Sling’s offline receiver on the other device and point its camera at this screen.`});
+document.querySelector('#stopCamera').addEventListener('click',()=>{clearInterval(scanTimer);if(stream)stream.getTracks().forEach(t=>t.stop());stream=null});
+document.querySelector('#scanQR').addEventListener('click', async () => {
+  if (!('BarcodeDetector' in window)) {
+    offlineOut.textContent = 'This browser does not support QR camera scanning. Try a recent Chrome or Edge browser.';
+    return;
+  }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: 'environment'}});
+    const video = document.querySelector('#camera');
+    video.srcObject = stream;
+    await video.play();
+    const detector = new BarcodeDetector({formats: ['qr_code']});
+    const canvas = document.createElement('canvas');
+    const ctx = canvas.getContext('2d');
+    scanTimer = setInterval(async () => {
+      if (video.readyState < 2) return;
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      ctx.drawImage(video, 0, 0);
+      try {
+        const hits = await detector.detect(canvas);
+        for (const hit of hits) {
+          const v = hit.rawValue;
+          if (!/^[0-9a-f]{4}\\d{6}:/.test(v)) continue;
+          const id = v.slice(0, 4);
+          const i = Number(v.slice(4, 7));
+          const total = Number(v.slice(7, 10));
+          const chunk = v.slice(11);
+          if (!rx.has(id)) rx.set(id, new Map());
+          rx.get(id).set(i, chunk);
+          offlineOut.textContent = `Received ${rx.get(id).size} / ${total} frames.`;
+          if (rx.get(id).size === total) {
+            const joined = Array.from({length: total}, (_, n) => rx.get(id).get(n)).join('');
+            const bytes = Uint8Array.from(atob(joined), c => c.charCodeAt(0));
+            document.querySelector('#received').value = new TextDecoder().decode(bytes);
+            offlineOut.textContent = 'Offline note received. You can now stop the camera.';
+          }
+        }
+      } catch {}
+    }, 180);
+  } catch (e) {
+    offlineOut.textContent = `Could not open camera: ${e.message}`;
+  }
+});
+
+
+
+</script></body></html>
+
+
+
+
+
+

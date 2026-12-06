@@ -1,0 +1,228 @@
+package main
+
+import (
+	"archive/zip"
+	"context"
+	"crypto/rand"
+	"embed"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"os/signal"
+	"runtime"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+)
+
+//go:embed web/*
+var assets embed.FS
+
+type transfer struct {
+	path, name string
+	size       int64
+	created    time.Time
+}
+type store struct {
+	mu    sync.RWMutex
+	items []transfer
+}
+
+func (s *store) add(t transfer) { s.mu.Lock(); defer s.mu.Unlock(); s.items = append(s.items, t) }
+func (s *store) list() []transfer {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return append([]transfer(nil), s.items...)
+}
+
+func randomCode() (string, error) {
+	b := make([]byte, 3)
+	if _, e := rand.Read(b); e != nil {
+		return "", e
+	}
+	return strings.ToUpper(hex.EncodeToString(b)), nil
+}
+func safeName(name string) string {
+	name = strings.ReplaceAll(name, "\\", "/")
+	parts := strings.Split(name, "/")
+	safe := make([]string, 0, len(parts))
+	for _, part := range parts {
+		part = strings.TrimSpace(part)
+		if part == "" || part == "." || part == ".." {
+			continue
+		}
+		safe = append(safe, part)
+	}
+	if len(safe) == 0 {
+		return "file"
+	}
+	return strings.Join(safe, "/")
+}
+func uploadHandler(s *store, dir string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost {
+			http.Error(w, "POST required", http.StatusMethodNotAllowed)
+			return
+		}
+		mr, err := r.MultipartReader()
+		if err != nil {
+			http.Error(w, "expected multipart upload", http.StatusBadRequest)
+			return
+		}
+		count := 0
+		for {
+			part, err := mr.NextPart()
+			if err == io.EOF {
+				break
+			}
+			if err != nil {
+				http.Error(w, "could not read upload", http.StatusBadRequest)
+				return
+			}
+			if part.FileName() == "" {
+				part.Close()
+				continue
+			}
+			name := safeName(part.FileName())
+			f, e := os.CreateTemp(dir, "sling-*")
+			if e != nil {
+				http.Error(w, "could not save upload", http.StatusInternalServerError)
+				return
+			}
+			n, e := io.Copy(f, part)
+			closeErr := f.Close()
+			part.Close()
+			if e != nil || closeErr != nil {
+				os.Remove(f.Name())
+				http.Error(w, "upload incomplete", http.StatusBadRequest)
+				return
+			}
+			s.add(transfer{path: f.Name(), name: name, size: n, created: time.Now()})
+			count++
+		}
+		if count == 0 {
+			http.Error(w, "no files received", http.StatusBadRequest)
+			return
+		}
+		w.WriteHeader(http.StatusCreated)
+		fmt.Fprintf(w, "received %d file(s)\n", count)
+	}
+}
+func downloadHandler(s *store) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		items := s.list()
+		if len(items) == 0 {
+			http.Error(w, "nothing has been shared yet", http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/zip")
+		w.Header().Set("Content-Disposition", `attachment; filename="sling-transfer.zip"`)
+		zw := zip.NewWriter(w)
+		defer zw.Close()
+		for _, item := range items {
+			h := &zip.FileHeader{Name: item.name, Method: zip.Store}
+			h.SetMode(0644)
+			out, err := zw.CreateHeader(h)
+			if err != nil {
+				return
+			}
+			in, err := os.Open(item.path)
+			if err != nil {
+				return
+			}
+			_, err = io.Copy(out, in)
+			in.Close()
+			if err != nil {
+				return
+			}
+		}
+	}
+}
+func dashboard() http.Handler { return http.FileServer(http.FS(assets)) }
+func localURLs(port string) []string {
+	out := []string{"http://localhost:" + port}
+	ifaces, _ := net.Interfaces()
+	for _, i := range ifaces {
+		if i.Flags&net.FlagUp == 0 || i.Flags&net.FlagLoopback != 0 {
+			continue
+		}
+		addrs, _ := i.Addrs()
+		for _, a := range addrs {
+			ip, _, e := net.ParseCIDR(a.String())
+			if e == nil && ip.To4() != nil {
+				out = append(out, fmt.Sprintf("http://%s:%s", ip, port))
+			}
+		}
+	}
+	return out
+}
+func openBrowser(url string) {
+	var c *exec.Cmd
+	switch {
+	case strings.Contains(strings.ToLower(os.Getenv("OS")), "windows"):
+		c = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
+	case isDarwin():
+		c = exec.Command("open", url)
+	default:
+		c = exec.Command("xdg-open", url)
+	}
+	_ = c.Start()
+}
+func isDarwin() bool { return runtime.GOOS == "darwin" }
+func serve() error {
+	code, err := randomCode()
+	if err != nil {
+		return err
+	}
+	dir, err := os.MkdirTemp("", "sling-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(dir)
+	s := &store{}
+	mux := http.NewServeMux()
+	mux.Handle("/", dashboard())
+	mux.HandleFunc("/api/upload", uploadHandler(s, dir))
+	mux.HandleFunc("/api/download", downloadHandler(s))
+	mux.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, "{\"code\":\"%s\",\"files\":%d}", code, len(s.list()))
+	})
+	ln, err := net.Listen("tcp", "0.0.0.0:0")
+	if err != nil {
+		return err
+	}
+	port := fmt.Sprint(ln.Addr().(*net.TCPAddr).Port)
+	urls := localURLs(port)
+	log.Printf("Sling is ready. Open %s (session code %s)", urls[0], code)
+	for _, u := range urls[1:] {
+		log.Printf("Same Wi-Fi: %s", u)
+	}
+	openBrowser(urls[0])
+	server := &http.Server{Handler: mux}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	done := make(chan error, 1)
+	go func() { done <- server.Serve(ln) }()
+	select {
+	case err := <-done:
+		if err == http.ErrServerClosed {
+			return nil
+		}
+		return err
+	case <-ctx.Done():
+		shutdown, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		return server.Shutdown(shutdown)
+	}
+}
+func main() {
+	if err := serve(); err != nil {
+		log.Print(err)
+	}
+}

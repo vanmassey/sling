@@ -1,0 +1,54 @@
+# sling
+
+A small, zero-configuration way to move files over local Wi-Fi and short notes across an air gap.
+
+## Quick start
+
+1. Download a release for your computer and run `sling` (double-click works on desktop builds).
+2. Sling opens a local dashboard and prints a LAN address and session code.
+3. On a device on the same Wi-Fi or hotspot, open that address. Choose files on the sender and download them as a ZIP on the receiver.
+
+Build from source with Go 1.22 or newer:
+
+```sh
+go test ./...
+go build -o sling .
+./sling
+```
+
+The browser interface is embedded in the binary. The LAN receiver needs only a browser; it does not install Sling.
+
+## Examples
+
+```sh
+# Start a temporary local session
+./sling
+
+# On the receiving device, open the printed http://<computer-lan-ip>:<port> address,
+# choose files, then download sling-transfer.zip.
+```
+
+Sling streams uploads to temporary files and builds a ZIP with Store entries when downloaded, avoiding compression CPU cost and whole-file memory buffering. Offline mode splits a note into looping QR frames on screen and reassembles them from a camera scan. The static offline page is published with GitHub Pages.
+
+## Limits
+
+- LAN transfers work only when devices can reach each other on the same local network. Guest Wi-Fi isolation and firewall rules can block this.
+- LAN transfer size has no app-imposed limit; practical limits are available disk space, filesystem limits, and network quality. Transfers use unencrypted HTTP and the session code is for convenience, not authentication. Use a trusted network.
+- Files are temporary and removed when Sling exits. The ZIP is uncompressed, so it is roughly the sum of the original file sizes.
+- Choose files or a folder in the browser. Folder paths are retained in the downloaded ZIP.
+- Offline QR mode supports text up to 1,200 UTF-8 bytes. The receiving browser must support BarcodeDetector and allow camera access; camera access generally requires HTTPS or localhost. Animated frames are best viewed with the screens steady and well lit.
+- Sling does not provide internet relay, accounts, resumable transfers, or background service.
+
+## Static offline page
+
+The `docs/` page can be published with GitHub Pages. It needs no server for offline QR note transfers.
+
+## Development
+
+Sling uses only the Go standard library. The web UI is embedded with `go:embed`; there are no Go modules to download. Run `go test ./...` before sending changes.
+
+## Future work
+
+- QR transfer for small files.
+- A safer optional passphrase and resumable LAN transfers.
+
