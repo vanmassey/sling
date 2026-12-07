@@ -10,6 +10,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestSafeName(t *testing.T) {
@@ -33,7 +34,6 @@ func TestUploadAndStoreZip(t *testing.T) {
 	mw.Close()
 	req := httptest.NewRequest(http.MethodPost, "/api/upload?code=ABC123", &body)
 	req.Header.Set("Content-Type", mw.FormDataContentType())
-	req.URL.RawQuery = "code=ABC123"
 	res := httptest.NewRecorder()
 	uploadHandler(s, dir, "ABC123")(res, req)
 	if res.Code != http.StatusCreated {
@@ -57,6 +57,7 @@ func TestUploadAndStoreZip(t *testing.T) {
 		t.Fatal(e)
 	}
 	got, _ := io.ReadAll(r)
+	r.Close()
 	if string(got) != "hello sling" {
 		t.Fatalf("content=%q", got)
 	}
@@ -105,12 +106,35 @@ func TestRandomCode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(code) != 8 {
-		t.Fatalf("code length = %d, want 8", len(code))
+	if len(code) != 32 {
+		t.Fatalf("code length = %d, want 32 hexadecimal characters", len(code))
 	}
 	for _, c := range code {
 		if !((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F')) {
 			t.Fatalf("unexpected code character %q", c)
 		}
+	}
+}
+
+func TestStoreEnforcesSessionLimits(t *testing.T) {
+	s := &store{}
+	for i := 0; i < maxUploadFiles; i++ {
+		if !s.add(transfer{path: "unused", name: "file", size: 1, created: time.Now()}) {
+			t.Fatalf("file %d unexpectedly rejected", i+1)
+		}
+	}
+	if s.add(transfer{path: "unused", name: "extra", size: 1, created: time.Now()}) {
+		t.Fatal("accepted a file beyond the session file-count limit")
+	}
+
+	s = &store{}
+	if !s.add(transfer{path: "unused", name: "large", size: maxUploadBytes, created: time.Now()}) {
+		t.Fatal("rejected file at exact session byte limit")
+	}
+	if s.add(transfer{path: "unused", name: "extra", size: 1, created: time.Now()}) {
+		t.Fatal("accepted a file beyond the session byte limit")
+	}
+	if s.bytes != maxUploadBytes || len(s.list()) != 1 {
+		t.Fatalf("store changed after rejected addition: bytes=%d files=%d", s.bytes, len(s.list()))
 	}
 }
