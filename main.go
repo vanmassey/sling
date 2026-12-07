@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"embed"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"log"
@@ -24,6 +25,11 @@ import (
 //go:embed web/*
 var assets embed.FS
 
+const (
+	maxUploadBytes int64 = 100 << 20 // 100 MiB per session
+	maxUploadFiles       = 100
+)
+
 type transfer struct {
 	path, name string
 	size       int64
@@ -32,9 +38,19 @@ type transfer struct {
 type store struct {
 	mu    sync.RWMutex
 	items []transfer
+	bytes int64
 }
 
-func (s *store) add(t transfer) { s.mu.Lock(); defer s.mu.Unlock(); s.items = append(s.items, t) }
+func (s *store) add(t transfer) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.items) >= maxUploadFiles || t.size < 0 || s.bytes+t.size > maxUploadBytes {
+		return false
+	}
+	s.items = append(s.items, t)
+	s.bytes += t.size
+	return true
+}
 func (s *store) list() []transfer {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -42,7 +58,7 @@ func (s *store) list() []transfer {
 }
 
 func randomCode() (string, error) {
-	b := make([]byte, 4)
+	b := make([]byte, 16)
 	if _, e := rand.Read(b); e != nil {
 		return "", e
 	}
@@ -64,6 +80,10 @@ func safeName(name string) string {
 	}
 	return strings.Join(safe, "/")
 }
+func isMaxBytesError(err error) bool {
+	var maxErr *http.MaxBytesError
+	return errors.As(err, &maxErr)
+}
 func uploadHandler(s *store, dir, code string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if !authorize(w, r, code) {
@@ -73,8 +93,13 @@ func uploadHandler(s *store, dir, code string) http.HandlerFunc {
 			http.Error(w, "POST required", http.StatusMethodNotAllowed)
 			return
 		}
+		r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
 		mr, err := r.MultipartReader()
 		if err != nil {
+			if isMaxBytesError(err) {
+				http.Error(w, "upload exceeds the 100 MiB session limit", http.StatusRequestEntityTooLarge)
+				return
+			}
 			http.Error(w, "expected multipart upload", http.StatusBadRequest)
 			return
 		}
@@ -85,6 +110,10 @@ func uploadHandler(s *store, dir, code string) http.HandlerFunc {
 				break
 			}
 			if err != nil {
+				if isMaxBytesError(err) {
+					http.Error(w, "upload exceeds the 100 MiB session limit", http.StatusRequestEntityTooLarge)
+					return
+				}
 				http.Error(w, "could not read upload", http.StatusBadRequest)
 				return
 			}
@@ -95,6 +124,7 @@ func uploadHandler(s *store, dir, code string) http.HandlerFunc {
 			name := safeName(part.FileName())
 			f, e := os.CreateTemp(dir, "sling-*")
 			if e != nil {
+				part.Close()
 				http.Error(w, "could not save upload", http.StatusInternalServerError)
 				return
 			}
@@ -103,10 +133,18 @@ func uploadHandler(s *store, dir, code string) http.HandlerFunc {
 			part.Close()
 			if e != nil || closeErr != nil {
 				os.Remove(f.Name())
+				if isMaxBytesError(e) {
+					http.Error(w, "upload exceeds the 100 MiB session limit", http.StatusRequestEntityTooLarge)
+					return
+				}
 				http.Error(w, "upload incomplete", http.StatusBadRequest)
 				return
 			}
-			s.add(transfer{path: f.Name(), name: name, size: n, created: time.Now()})
+			if !s.add(transfer{path: f.Name(), name: name, size: n, created: time.Now()}) {
+				os.Remove(f.Name())
+				http.Error(w, "session limit reached (100 MiB or 100 files)", http.StatusRequestEntityTooLarge)
+				return
+			}
 			count++
 		}
 		if count == 0 {
@@ -223,7 +261,14 @@ func serve() error {
 		log.Printf("Same Wi-Fi: %s", u)
 	}
 	openBrowser(urls[0])
-	server := &http.Server{Handler: mux}
+	server := &http.Server{
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       5 * time.Minute,
+		WriteTimeout:      5 * time.Minute,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    1 << 20,
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	done := make(chan error, 1)
