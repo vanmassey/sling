@@ -26,8 +26,9 @@ import (
 var assets embed.FS
 
 const (
-	maxUploadBytes int64 = 100 << 20 // 100 MiB per session
-	maxUploadFiles       = 100
+	maxUploadBytes        int64 = 100 << 20 // 100 MiB of stored files per session
+	maxUploadRequestBytes int64 = maxUploadBytes + (1 << 20) // Allow multipart framing overhead
+	maxUploadFiles              = 100
 )
 
 type transfer struct {
@@ -93,11 +94,11 @@ func uploadHandler(s *store, dir, code string) http.HandlerFunc {
 			http.Error(w, "POST required", http.StatusMethodNotAllowed)
 			return
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, maxUploadBytes)
+		r.Body = http.MaxBytesReader(w, r.Body, maxUploadRequestBytes)
 		mr, err := r.MultipartReader()
 		if err != nil {
 			if isMaxBytesError(err) {
-				http.Error(w, "upload exceeds the 100 MiB session limit", http.StatusRequestEntityTooLarge)
+				http.Error(w, "upload request exceeds the allowed size", http.StatusRequestEntityTooLarge)
 				return
 			}
 			http.Error(w, "expected multipart upload", http.StatusBadRequest)
